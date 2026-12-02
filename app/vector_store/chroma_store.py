@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 import chromadb
 from chromadb.config import Settings
@@ -146,4 +146,53 @@ class ChromaStore:
         except Exception as error:
             raise CollectionConfigurationError(
                 "Failed to load or create the ChromaDB collection."
+            ) from error
+
+    def load_existing_collection(self) -> Any:
+        """Load an existing compatible collection without creating one."""
+
+        client = self.connect()
+
+        try:
+            collection = client.get_collection(
+                name=self.config.collection_name,
+                embedding_function=None,
+            )
+
+            self._validate_collection(collection)
+            self._collection = collection
+
+            return collection
+
+        except CollectionConfigurationError:
+            raise
+
+        except Exception as error:
+            raise CollectionConfigurationError(
+                "Failed to load the existing ChromaDB collection."
+            ) from error
+
+    def query_by_embedding(
+        self,
+        query_embedding: Sequence[float],
+        top_k: int,
+    ) -> Any:
+        """Query the loaded collection using a precomputed embedding."""
+
+        collection = self.collection
+
+        try:
+            return collection.query(
+                query_embeddings=[list(query_embedding)],
+                n_results=top_k,
+                include=[
+                    "documents",
+                    "metadatas",
+                    "distances",
+                ],
+            )
+
+        except Exception as error:
+            raise CollectionConfigurationError(
+                "Failed to query the ChromaDB collection."
             ) from error
