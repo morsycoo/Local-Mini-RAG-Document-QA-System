@@ -4,7 +4,11 @@ import numpy as np
 import pytest
 
 from app.embeddings.config import EmbeddingConfig
-from app.retrieval.exceptions import InvalidQueryError, QueryEmbeddingError
+from app.retrieval.exceptions import (
+    InvalidQueryError,
+    QueryEmbeddingError,
+    RetrievalExecutionError,
+)
 from app.retrieval.retriever import RetrievalService
 
 
@@ -124,3 +128,55 @@ def test_encode_query_wraps_encoder_errors(retrieval_service):
 
     with pytest.raises(QueryEmbeddingError):
         service._encode_query("Semantic retrieval")
+
+def test_execute_search_loads_existing_collection(retrieval_service):
+    service, _ = retrieval_service
+
+    service.store.query_by_embedding.return_value = {
+        "ids": [["chunk_001"]],
+        "documents": [["Example content"]],
+        "metadatas": [[{"document_id": "doc_001"}]],
+        "distances": [[0.1]],
+    }
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    service._execute_search(embedding, 3)
+
+    service.store.load_existing_collection.assert_called_once()
+
+
+def test_execute_search_uses_precomputed_embedding(retrieval_service):
+    service, _ = retrieval_service
+
+    service.store.query_by_embedding.return_value = {
+        "ids": [["chunk_001"]],
+        "documents": [["Example content"]],
+        "metadatas": [[{"document_id": "doc_001"}]],
+        "distances": [[0.1]],
+    }
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    service._execute_search(embedding, 3)
+
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=3,
+    )
+
+
+def test_execute_search_wraps_store_errors(retrieval_service):
+    service, _ = retrieval_service
+
+    service.store.load_existing_collection.side_effect = RuntimeError(
+        "Database connection failed"
+    )
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    with pytest.raises(RetrievalExecutionError):
+        service._execute_search(embedding, 3)
