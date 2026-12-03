@@ -386,3 +386,39 @@ def test_retrieve_returns_empty_list_when_no_matches(
     results = service.retrieve(query="no matching content")
 
     assert results == []
+
+
+def test_execute_search_loads_collection_only_once(retrieval_service):
+    service, _ = retrieval_service
+
+    service.store.query_by_embedding.return_value = _make_chroma_response()
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    service._execute_search(embedding, 2)
+    service._execute_search(embedding, 2)
+
+    service.store.load_existing_collection.assert_called_once()
+
+
+def test_execute_search_retries_collection_loading_after_failure(
+    retrieval_service,
+):
+    service, _ = retrieval_service
+
+    service.store.load_existing_collection.side_effect = [
+        RuntimeError("Temporary connection failure"),
+        None,
+    ]
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    with pytest.raises(RetrievalExecutionError):
+        service._execute_search(embedding, 2)
+
+    service._execute_search(embedding, 2)
+
+    assert service._collection_loaded is True
+    assert service.store.load_existing_collection.call_count == 2
