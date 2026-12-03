@@ -29,6 +29,7 @@ class RetrievalService:
         self.encoder = encoder
         self.store = store
         self.embedding_config = embedding_config
+        self._collection_loaded = False
 
     @staticmethod
     def _validate_query(query: str) -> str:
@@ -105,7 +106,9 @@ class RetrievalService:
         """Execute vector search against the existing collection."""
 
         try:
-            self.store.load_existing_collection()
+            if not self._collection_loaded:
+                self.store.load_existing_collection()
+                self._collection_loaded = True
 
             return self.store.query_by_embedding(
                 query_embedding=query_embedding,
@@ -116,7 +119,7 @@ class RetrievalService:
             raise RetrievalExecutionError(
                 "Failed to execute semantic retrieval."
             ) from error
-
+        
     @staticmethod
     def _map_response(
         response: dict,
