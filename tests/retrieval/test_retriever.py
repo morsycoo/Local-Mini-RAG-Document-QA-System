@@ -8,7 +8,9 @@ from app.retrieval.exceptions import (
     InvalidQueryError,
     QueryEmbeddingError,
     RetrievalExecutionError,
+    RetrievalResponseError,
 )
+from app.retrieval.models import RetrievalResult
 from app.retrieval.retriever import RetrievalService
 
 
@@ -129,6 +131,7 @@ def test_encode_query_wraps_encoder_errors(retrieval_service):
     with pytest.raises(QueryEmbeddingError):
         service._encode_query("Semantic retrieval")
 
+
 def test_execute_search_loads_existing_collection(retrieval_service):
     service, _ = retrieval_service
 
@@ -180,3 +183,206 @@ def test_execute_search_wraps_store_errors(retrieval_service):
 
     with pytest.raises(RetrievalExecutionError):
         service._execute_search(embedding, 3)
+
+
+def _make_chroma_response():
+    return {
+        "ids": [["chunk_001", "chunk_002"]],
+        "documents": [["First chunk", "Second chunk"]],
+        "metadatas": [
+            [
+                {"document_id": "doc_001", "chunk_index": 0},
+                {"document_id": "doc_002", "chunk_index": 1},
+            ]
+        ],
+        "distances": [[0.05, 0.25]],
+    }
+
+
+def test_map_response_returns_retrieval_results(retrieval_service):
+    service, _ = retrieval_service
+
+    results = service._map_response(_make_chroma_response())
+
+    assert len(results) == 2
+    assert all(isinstance(item, RetrievalResult) for item in results)
+
+    assert results[0].chunk_id == "chunk_001"
+    assert results[0].document_id == "doc_001"
+    assert results[0].text == "First chunk"
+    assert results[0].distance == pytest.approx(0.05)
+
+    assert results[1].chunk_id == "chunk_002"
+    assert results[1].document_id == "doc_002"
+    assert results[1].text == "Second chunk"
+    assert results[1].distance == pytest.approx(0.25)
+
+
+def test_map_response_preserves_metadata(retrieval_service):
+    service, _ = retrieval_service
+    response = _make_chroma_response()
+
+    results = service._map_response(response)
+
+    assert results[0].metadata == response["metadatas"][0][0]
+    assert results[1].metadata == response["metadatas"][0][1]
+
+
+def test_map_response_preserves_ranking_order(retrieval_service):
+    service, _ = retrieval_service
+
+    results = service._map_response(_make_chroma_response())
+
+    assert [item.chunk_id for item in results] == [
+        "chunk_001",
+        "chunk_002",
+    ]
+
+    assert [item.distance for item in results] == pytest.approx(
+        [
+            0.05,
+            0.25,
+        ]
+    )
+
+
+def test_map_response_accepts_empty_results(retrieval_service):
+    service, _ = retrieval_service
+    response = {
+        "ids": [[]],
+        "documents": [[]],
+        "metadatas": [[]],
+        "distances": [[]],
+    }
+
+    assert service._map_response(response) == []
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        [],
+        {},
+        {"ids": [[]]},
+        {
+            "ids": [["chunk_001"]],
+            "documents": [["Text"]],
+            "metadatas": [[{"document_id": "doc_001"}]],
+        },
+        {
+            "ids": [["chunk_001"]],
+            "documents": [["Text"]],
+            "metadatas": [[{"document_id": "doc_001"}]],
+            "distances": [[0.1, 0.2]],
+        },
+        {
+            "ids": [["chunk_001"]],
+            "documents": [["Text"]],
+            "metadatas": [[{"document_id": "doc_001"}]],
+            "distances": [[float("nan")]],
+        },
+        {
+            "ids": [["chunk_001"]],
+            "documents": [["Text"]],
+            "metadatas": [[{}]],
+            "distances": [[0.1]],
+        },
+    ],
+)
+def test_map_response_rejects_malformed_responses(
+    retrieval_service,
+    response,
+):
+    service, _ = retrieval_service
+
+    with pytest.raises(RetrievalResponseError):
+        service._map_response(response)
+
+
+def test_retrieve_executes_complete_pipeline(retrieval_service):
+    service, encoder = retrieval_service
+    query = "What is semantic retrieval?"
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = _make_chroma_response()
+
+    results = service.retrieve(query=query, top_k=2)
+
+    encoder.encode_text.assert_called_once_with(f"query: {query}")
+
+    service.store.load_existing_collection.assert_called_once()
+
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=2,
+    )
+
+    assert len(results) == 2
+    assert results[0].chunk_id == "chunk_001"
+    assert results[1].chunk_id == "chunk_002"
+
+
+def test_retrieve_uses_default_top_k(retrieval_service):
+    service, encoder = retrieval_service
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = _make_chroma_response()
+
+    service.retrieve(query="semantic retrieval")
+
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=5,
+    )
+
+
+def test_retrieve_rejects_invalid_query_before_encoding(
+    retrieval_service,
+):
+    service, encoder = retrieval_service
+
+    with pytest.raises(InvalidQueryError):
+        service.retrieve(query="   ")
+
+    encoder.encode_text.assert_not_called()
+    service.store.query_by_embedding.assert_not_called()
+
+
+def test_retrieve_rejects_invalid_top_k_before_encoding(
+    retrieval_service,
+):
+    service, encoder = retrieval_service
+
+    with pytest.raises(InvalidQueryError):
+        service.retrieve(query="semantic retrieval", top_k=21)
+
+    encoder.encode_text.assert_not_called()
+    service.store.query_by_embedding.assert_not_called()
+
+
+def test_retrieve_returns_empty_list_when_no_matches(
+    retrieval_service,
+):
+    service, encoder = retrieval_service
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = {
+        "ids": [[]],
+        "documents": [[]],
+        "metadatas": [[]],
+        "distances": [[]],
+    }
+
+    results = service.retrieve(query="no matching content")
+
+    assert results == []
