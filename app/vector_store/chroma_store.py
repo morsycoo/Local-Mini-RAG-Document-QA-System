@@ -183,7 +183,7 @@ class ChromaStore:
 
         try:
             return collection.query(
-                query_embeddings=[list(query_embedding)],
+                query_embeddings=[[float(value) for value in query_embedding]],
                 n_results=top_k,
                 include=[
                     "documents",
