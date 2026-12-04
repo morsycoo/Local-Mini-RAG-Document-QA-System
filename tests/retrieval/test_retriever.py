@@ -498,3 +498,29 @@ def test_execute_search_wraps_query_errors(retrieval_service):
         query_embedding=embedding,
         top_k=3,
     )
+
+
+def test_retrieve_uses_existing_collection_without_reindexing(
+    retrieval_service,
+):
+    service, encoder = retrieval_service
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = _make_chroma_response()
+
+    service.retrieve(query="semantic retrieval", top_k=3)
+
+    service.store.load_existing_collection.assert_called_once()
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=3,
+    )
+
+    service.store.get_or_create_collection.assert_not_called()
+    service.store.add.assert_not_called()
+    service.store.upsert.assert_not_called()
+    service.store.delete.assert_not_called()
+    service.store.reset.assert_not_called()
