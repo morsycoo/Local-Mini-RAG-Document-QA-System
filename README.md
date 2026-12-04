@@ -1,370 +1,300 @@
-# Local Mini RAG Document QA System
+# Local Mini RAG Document Question Answering System
 
-> **Temporary consolidated project README — Days 1–3**  
-> This consolidates the supplied Day 1 and Day 2 README files and the Day 3 results recoverable from the referenced “Mini RAG” conversation. It does not modify implementation files or Git state.
+A local-first Retrieval-Augmented Generation (RAG) project that turns technical documents into a searchable knowledge base. The system currently includes document ingestion, structure-aware chunking, multilingual embeddings, persistent vector storage, and semantic retrieval.
 
-## Evidence and status convention
+> **Current status:** Sections 1–4 are implemented and validated. Grounded answer generation and integration with HADOTA are the remaining project stages.
 
-- **Measured / recorded** means explicitly recorded in the supplied Day 1 or Day 2 README, or the Day 3 experiment write-up in the conversation. These are historical results, not fresh executions in this workspace.
-- **Implementation description** means the source README documents the architecture or behavior as implemented and tested.
-- **Not evaluated** means no result is available and no quality claim should be inferred.
-- The original Day 3 `README_03_embeddings_and_vector_database.md` was reported as a 24.6 KB, 683-line Library artifact. Its contents were not available through the connected Library in this task. Day 3 figures below are transcribed from the detailed Day 3 write-up in the conversation, not independently checked against that original file. The two uploaded Day 1–2 README files were available and used directly.
+## Overview
 
-## Project objective
-
-Build a local, reproducible document question-answering foundation by validating each data-processing stage before relying on retrieval or answer generation. The first three days cover document ingestion, Markdown-aware chunking, embedding generation, and persistent vector indexing.
-
-The evidence establishes data extraction and integrity, chunk coverage and structure, embedding artifact integrity, and vector-store persistence. **Retrieval evaluation has not yet been done.** No measured retrieval relevance, recall, ranking, answer-quality, or end-to-end QA results are available here.
-
-## Three-day pipeline
+The project is being built as a modular RAG pipeline. Each component consumes the validated artifacts produced by the previous component, so document processing and indexing are not repeated during normal retrieval.
 
 ```text
-Raw source documents
-  -> discover, extract, normalize, hash, and persist document/page records
-  -> parse Markdown structure and create traceable chunks
-  -> audit model token lengths
-  -> generate and validate document embeddings
-  -> persist chunk text, metadata, and vectors in ChromaDB
-  -> [next stage] query embedding, similarity retrieval, and retrieval evaluation
+Source Documents
+      |
+      v
+Section 1 — Document Ingestion & Text Extraction
+      |
+      v
+Document and Page Records
+      |
+      v
+Section 2 — Structure-Aware Text Chunking
+      |
+      v
+Chunk Records
+      |
+      v
+Section 3 — Embeddings & Persistent Vector Database
+      |
+      v
+Multilingual E5 Embeddings
+      |
+      v
+Persistent ChromaDB Collection
+      |
+      v
+Section 4 — Semantic Retrieval
+      |
+      v
+Ranked Chunks with Source Metadata
+      |
+      v
+Section 5 — Grounded Answer Generation and Source Attribution (planned)
+      |
+      v
+Section 6 — Evaluation and HADOTA Integration (planned)
 ```
 
-| Day | Scope | Recorded outcome |
-|---|---|---|
-| 1 | Document loading and text extraction | Six Markdown documents; 118,204 extracted characters; normalized text match 6/6; repeat run skipped all 6 unchanged. |
-| 2 | Chunking | Six pages, 228 selected recursive Markdown chunks, 100% source coverage, 98.78% structural-block preservation, zero integrity errors. |
-| 3 | Token audit, embeddings, ChromaDB | 228 chunks audited with zero token overflow; 228 vectors of 768 dimensions; 228 persistent records; historical full-suite result 727 passed, 0 failed, 23 warnings. |
+The current implementation runs locally and uses a local persistent vector database. It does not depend on a hosted vector database or cloud inference service.
 
----
+## Implementation Progress
 
-# Day 1 — Document Loading and Text Extraction
+### Section 1 — Document Ingestion & Text Extraction
 
-## Scope and architecture
+Implemented a reproducible ingestion pipeline for PDF, Markdown, and plain-text documents.
 
-The local ingestion layer discovers supported files, extracts text, preserves document and page provenance, validates records, detects duplicates and changes, and persists JSON Lines data. It is independent of the LLM runtime: it does not start Ollama, load a model, generate embeddings, or make network requests.
+- Discovers supported files and applies input safety checks.
+- Extracts native text from PDF, Markdown, and TXT files.
+- Creates page-level records for PDFs and logical-page records for Markdown and TXT sources.
+- Validates document, page, and ingestion records with Pydantic.
+- Generates deterministic document identifiers and SHA-256 hashes.
+- Detects duplicate, unchanged, and updated documents.
+- Persists document and page records as JSONL with atomic replacement and rollback handling.
+- Provides a CLI entry point and automated tests.
 
-```text
-Knowledge sources -> discovery/safety filters -> TXT/Markdown/native-text PDF extraction
-                  -> validated document/page records -> documents.jsonl and pages.jsonl
-                  -> input to subsequent chunking
-```
+**Scope note:** PDF extraction is based on embedded text. OCR for scanned or image-only PDFs is not part of the current implementation.
 
-Recorded layout:
+### Section 2 — Structure-Aware Text Chunking
 
-```text
-app/ingestion/{models.py,discovery.py,extractors.py,pipeline.py,cli.py}
-data/knowledge_base/{raw/,processed/documents.jsonl,processed/pages.jsonl}
-notebooks/01_document_loading_and_text_extraction.ipynb
-tests/ingestion/{test_discovery.py,test_models.py,test_pdf_extraction.py,test_pipeline.py,
-                 test_process_document.py,test_rollback.py,test_text_extraction.py}
-```
+Implemented and compared two chunking strategies using the processed page records.
 
-Responsibilities: `models.py` defines Pydantic schemas/status values; `discovery.py` performs deterministic safe discovery; `extractors.py` handles TXT, Markdown, and PDF; `pipeline.py` handles IDs, hashes, classification, records, persistence, and rollback; `cli.py` provides a local CLI.
+- Fixed-window chunking as a baseline.
+- Recursive Markdown-aware chunking that respects headings, paragraphs, lists, tables, fenced code blocks, and horizontal rules.
+- Preserves document IDs, page numbers, source offsets, section paths, chunking configuration, and content hashes.
+- Validates chunk records and persists them as JSONL.
 
-## Inputs, records, identity
-
-| Extension | Behavior | Page granularity |
-|---|---|---|
-| `.txt` | UTF-8 with BOM support (`utf-8-sig`) | One logical page per file |
-| `.md` | UTF-8 with BOM support; preserves Markdown syntax | One logical page per file |
-| `.pdf` | PyMuPDF native text extraction, one-based page numbers | One record per PDF page |
-
-Recursive deterministic discovery filters hidden files, symlinks, unsupported extensions, non-regular files, unsafe/inaccessible paths, empty files, and files above **25 MiB**. Scanned PDFs are not OCRed.
-
-Three fields serve distinct purposes:
-
-1. `document_id` identifies a relative source path. It is SHA-256 of the UTF-8 relative path, truncated to the first 16 hexadecimal characters.
-2. `source_hash` is SHA-256 of original file bytes.
-3. `content_hash` is SHA-256 of normalized extracted text encoded as UTF-8.
-
-Normalization is conservative and normalizes line endings. It does not intentionally rewrite or summarize content. `DocumentRecord` stores source identity, extracted content, hashes, file size, timestamp, and metadata. `PageRecord` stores parent ID, one-based page number, page content, and metadata. `IngestionResult` reports status, page count, and optional error. Pages refer to documents by `document_id`.
-
-| Input condition | Status |
-|---|---|
-| New path and content | `NEW_DOCUMENT` |
-| Existing path, unchanged hashes | `SKIPPED_UNCHANGED` |
-| Existing path, changed content | `UPDATED_DOCUMENT` |
-| Different path, existing content | `DUPLICATE_CONTENT` |
-| Extraction/processing error | `FAILED` |
-
-Storage I/O errors propagate rather than being mislabeled as extraction failures.
-
-## Persistence and recovery
-
-`data/knowledge_base/processed/documents.jsonl` and `pages.jsonl` store one record per line. Each file is written to a temporary file in its destination directory, flushed and synchronized, then atomically replaced with `os.replace()`. The two-file sequence uses compensating rollback: save old page store, write pages, write documents, and restore old pages if document persistence fails. If rollback also fails, raise a `RuntimeError` requiring manual recovery.
-
-This is not a fully transactional two-file database: forced termination or power loss between replacements can leave inconsistent files, and no multi-writer lock is provided.
-
-## Day 1 measured results
-
-### Controlled extraction fixtures
-
-| Fixture | Source size | Extracted characters | Words | Lines | Result |
-|---|---:|---:|---:|---:|---|
-| `sample.txt` | 446 bytes | 436 | 59 | 11 | Matched normalized source |
-| `sample.md` | 477 bytes | 465 | 64 | 13 | Content and Markdown headings preserved |
-| `sample.pdf` | 1,636 bytes | 436 | 59 | 13 | Normalized match; two page boundaries retained |
-
-The PDF fixture was text-based; OCR/image-only extraction was not tested.
-
-### Unicode check
-
-For `Hello مرحبا 😊`, recorded lengths were **21 bytes UTF-8**, **30 bytes UTF-16**, and **56 bytes UTF-32** (UTF-16/32 include the BOM emitted by Python's generic codecs). UTF-8 BOM bytes were `[239, 187, 191]`; `utf-8-sig` returned the intended text; ASCII decoding raised `UnicodeDecodeError` as expected.
-
-### Six-document corpus
-
-| Source file | Bytes | Extracted characters |
-|---|---:|---:|
-| `README_03_Local_Runtime_Engineering.md` | 14,492 | 14,492 |
-| `README_04_prompt_construction_and_structured_output.md` | 9,608 | 9,608 |
-| `README_05_end_to_end_local_ai_assistant.md` | 32,510 | 32,360 |
-| `README_06_prompt_regression_testing.md` | 23,258 | 22,690 |
-| `README_07_hadota_web_chat.md` | 9,503 | 9,497 |
-| `README_08_HADOTA_Local_AI_Assistant.md` | 29,580 | 29,557 |
-| **Total** | **118,951** | **118,204** |
-
-Discovery: **6 found, 0 skipped**, deterministic ordering passed; **118,951 bytes** (approximately **116.16 KiB**). Extraction: **6 successful, 0 failed, 0 empty, 6 logical pages**, **118,204 characters**.
-
-Content comparison: **5/6 exact (83.33%)**, **6/6 normalized (100%)**. The one exact mismatch was `README_06_prompt_regression_testing.md`: source had **565 CRLF** line endings, text-mode reading normalized them to **565 LF**. Source decoded text was **23,255 characters**, extracted text **22,690**. Normalized comparison matched; the recorded explanation is line-ending normalization, not content loss.
-
-### Round-trip and idempotency
-
-- Controlled JSONL round-trip: valid Pydantic document/page records passed; invalid cases were rejected (one negative group yielded **4 validation errors**); **2 records** restored equal to originals.
-- Fixture first run: **3 discovered**, `NEW_DOCUMENT=3`, other statuses zero, **3 documents / 4 pages** (one two-page PDF).
-- Fixture unchanged rerun: `SKIPPED_UNCHANGED=3`; all other statuses zero.
-- After modifying `sample.txt`: `UPDATED_DOCUMENT=1`, `SKIPPED_UNCHANGED=2`, failures zero.
-- After adding same-content `duplicate.txt` at another path: `DUPLICATE_CONTENT=1`, `SKIPPED_UNCHANGED=3`, failures zero. Final fixture store: **3 documents / 4 pages**, unique IDs and `(document_id,page_number)` keys.
-- Real corpus first run: **6 discovered**, `NEW_DOCUMENT=6`, other statuses zero; **6 documents / 6 pages**, **118,204 characters**.
-- Real corpus unchanged rerun: `SKIPPED_UNCHANGED=6`, other statuses zero.
-
-## Day 1 test record and limitations
-
-| Historical run | Result |
-|---|---:|
-| Focused processing/rollback tests | **10 passed** in 0.53 s |
-| Ingestion suite | **96 passed** in 2.42 s |
-| Full project suite | **462 passed** in 52.78 s |
-| `compileall` for ingestion/tests | Exit code **0** |
-
-These are historical implementation runs, not reruns for this README. Limitations: no OCR for scanned PDFs; complex PDF reading order/tables may be imperfect; TXT/Markdown pages are logical pages; JSONL pair is not crash-atomic and has no concurrent-writer coordination. The measured corpus was six Markdown files plus controlled fixtures. Day 1 did not implement chunking, embeddings, vector search, retrieval, reranking, answer generation, OCR, or HTML/Word/spreadsheet ingestion.
-
----
-
-# Day 2 — Text Chunking
-
-## Input, design, and implementation
-
-Day 2 reused **6 documents**, **6 pages**, and **118,204 characters** from Day 1. `recursive_markdown` was selected; fixed-window remained the baseline.
-
-Recorded related files:
-
-```text
-app/chunking/{models.py,strategies.py,markdown.py,markdown_parser.py,recursive.py}
-data/knowledge_base/processed/chunks.jsonl
-reports/chunking_comparison.json
-notebooks/02_text_chunking.ipynb
-tests/chunking/{test_markdown.py,test_models.py,test_recursive.py,test_strategies.py}
-```
-
-`ChunkRecord` tracks chunk ID, source document/page, text, original-page character offsets, content hash, Markdown `section_path`, strategy, config signature/version, and metadata. Offsets and text were validated against source for all reloaded records.
-
-The parser covers heading hierarchy, paragraphs, ordered/unordered lists, tables, fenced code, and horizontal rules. Code-fence contents are not misread as headings. `parse_markdown()` in `markdown.py` was selected for the recursive path; `parse_markdown_blocks()` is an alternative inspected parser.
-
-Configuration: `chunk_size=1200` characters for both strategies; fixed-window `overlap=180`; recursive `min_chunk_size=100`; `chunking_version=1`. Recorded configuration signature:
-
-```text
-555f1d45d63fb9e67e25d4493aabc970af4bc72c4e04c2c698445f4935d2944f
-```
-
-Fixed-window uses character windows with overlap. Recursive Markdown groups structural blocks and splits at paragraph/newline and sentence boundaries, with a hard fallback for oversized segments. It carries content, offsets, section path, and block type. Recursive overlap was not exposed by the inspected API; the 180-character overlap applies only to fixed-window. The recursive 100-character minimum was not a strict guarantee: **19 chunks were shorter**, minimum **22 characters**, and were retained rather than merged across structure.
-
-## Measured comparison
-
-Both strategies processed the same corpus. Processing time is five-sample timing specific to this machine and run, not a general performance guarantee.
+The recorded corpus contained six Markdown documents, six page records, and 118,204 source characters.
 
 | Metric | Fixed-window | Recursive Markdown |
 |---|---:|---:|
-| Documents / pages | 6 / 6 | 6 / 6 |
-| Source characters | 118,204 | 118,204 |
-| Chunks | 119 | 228 |
-| Mean / median size | 1,164.24 / 1,200 | 518.44 / 457.5 |
-| Min / max size | 212 / 1,200 | 22 / 1,185 |
-| Under 100 chars | 0 | 19 |
-| 100–399 / 400–799 / 800–1,200 chars | 3 / 2 / 114 | 76 / 85 / 48 |
-| Over 1,200 chars | 0 | 0 |
-| Coverage | 118,204 (100.00%) | 118,204 (100.00%) |
-| Structural blocks / contained in one chunk | 740 / 699 | 740 / 731 |
+| Chunks generated | 119 | 228 |
+| Source coverage | 100.00% | 100.00% |
 | Structural preservation | 94.46% | 98.78% |
 | Integrity errors | 0 | 0 |
-| Median / min / max time | 0.000070 / 0.000069 / 0.000073 s | 0.011590 / 0.007432 / 0.013968 s |
 
-| Source | Characters | Fixed chunks | Fixed preservation | Recursive chunks | Recursive preservation |
-|---|---:|---:|---:|---:|---:|
-| `README_03_Local_Runtime_Engineering.md` | 14,492 | 15 | 97.46% | 32 | 100.00% |
-| `README_04_prompt_construction_and_structured_output.md` | 9,608 | 10 | 97.47% | 22 | 100.00% |
-| `README_05_end_to_end_local_ai_assistant.md` | 32,360 | 32 | 93.68% | 69 | 98.95% |
-| `README_06_prompt_regression_testing.md` | 22,690 | 23 | 98.64% | 48 | 100.00% |
-| `README_07_hadota_web_chat.md` | 9,497 | 10 | 77.78% | 15 | 88.89% |
-| `README_08_HADOTA_Local_AI_Assistant.md` | 29,557 | 29 | 85.71% | 42 | 96.19% |
-| **Total** | **118,204** | **119** | — | **228** | — |
+`recursive_markdown` was selected as the primary strategy based on the recorded corpus comparison. Fixed-window chunking remains available as a baseline.
 
-Structural preservation means a parsed Markdown block stayed fully within one chunk; it is not a semantic-coherence or retrieval-quality metric.
+### Section 3 — Embeddings & Persistent Vector Database
 
-## Selection, persistence, and tests
+Implemented the embedding-generation and persistent vector-storage layer.
 
-`recursive_markdown` was chosen for higher measured structural preservation, full coverage, and zero integrity errors. It generated 228 chunks versus 119 and took longer in the recorded samples; accepted for this corpus. Revisit if retrieval evaluation favors another setup.
+**Embedding configuration**
 
-All **228** recursive records were persisted to `data/knowledge_base/processed/chunks.jsonl` and reloaded. File/report existence, reload, unique IDs, offsets/text, hashes, strategy/config metadata passed; **0 validation errors**. Chunk JSONL size: **290,032 bytes**; report size: **9,103 bytes**. Notebook audit: **126 cells**, 93 Markdown, 33 code, all 33 code cells executed.
+- Model: `intfloat/multilingual-e5-base`
+- Pinned revision: `ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610`
+- Embedding dimension: 768
+- Data type: `float32`
+- L2 normalization: enabled
+- Document prefix: `passage: `
+- Query prefix: `query: `
+- Maximum sequence length: 512 tokens
 
-Historical tests: `python -m pytest tests/chunking -v` — **53 passed**; `python -m pytest -q` — **515 passed**. Not rerun for this artifact.
+**Embedding validation**
 
-Limitations: 19 recursive chunks are under 100 characters; recursive overlap is not implemented; timings are environment-dependent; corpus is six Markdown pages. Structural preservation does not evaluate retrieval. Day 2 excluded embedding generation, vector DB, similarity search, context assembly, reranking, answer generation, end-to-end RAG evaluation, and a chunking CLI/pipeline.
-
----
-
-# Day 3 — Embeddings and Persistent Vector Database
-
-> **Source note:** The original Day 3 README was not retrievable from the connected Library in this task. This section uses the detailed experiment write-up in the referenced conversation; omitted file-specific inventory is not independently verified here.
-
-## 1. Tokenization audit and model input validation
-
-The **228 Day 2 chunks** were checked against the selected model's **512-token** maximum. The audit included the `passage: ` prefix and special tokens and disabled truncation, measuring the intended full model input rather than character count.
-
-| Parameter/result | Recorded value |
+| Metric | Recorded result |
 |---|---:|
-| Model | `intfloat/multilingual-e5-base` |
-| Pinned revision | `ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610` |
-| Maximum length | 512 tokens |
-| Prefix / special tokens | `passage: ` / included |
-| Truncation | Disabled |
-| Chunks audited | 228 |
-| Min / median tokens | 8 / 109.5 |
-| Mean | 139.19298245614036 |
-| 95th percentile | 326.3 |
-| Maximum | 452 |
-| Overflow / within limit | 0 / 228 |
-
-Transformers tokenizer loading first encountered Windows `OSError: [WinError 1455]` (“The paging file is too small for this operation to complete”) during a CUDA-related import. The recorded workaround used `tokenizers` directly with the local pinned snapshot's `tokenizer.json`, avoiding another PyTorch initialization. This was a tokenizer-only audit, not another embedding run.
-
-All 228 inputs fit; no truncation or additional token-aware subdivision was needed, so the existing chunks were retained. This establishes model input-length compatibility, not optimal chunking or semantic completeness.
-
-## 2. Embedding generation and vector integrity
-
-Recorded configuration: `intfloat/multilingual-e5-base`, revision `ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610`, **768 dimensions**, max length **512**, `float32`, normalization enabled, document prefix `passage: `, future query prefix `query: `, local files only. Day 3 generated document-side embeddings; query-side configuration was noted for retrieval.
-
-```text
-data/knowledge_base/processed/embeddings/
-├── embeddings.npz  # matrix and chunk IDs
-└── manifest.json   # model, source, config, and artifact details/hashes
-```
-
-| Validation | Recorded result |
-|---|---:|
-| Matrix shape | `(228, 768)` |
-| dtype | `float32` |
-| All values finite | `True` |
+| Source chunks | 228 |
+| Generated embeddings | 228 |
+| Embedding matrix | `(228, 768)` |
 | Zero vectors | 0 |
+| Non-finite values | 0 |
 | Mean L2 norm | 1.0 |
-| Minimum L2 norm | 0.9999999403953552 |
-| Maximum L2 norm | 1.0000001192092896 |
-| Chunk ID alignment | `True` |
+| Maximum passage input length | 452 tokens |
+| Token-limit overflows | 0 |
 
-Recorded SHA-256:
+**Vector database**
 
-```text
-Embedding artifact: 1587343fa3e0c2b0bdca75999572684de5d6f1a247f08842c86cefcacfdc773e
-Manifest:           a17c6e49eda82c7bc759b74b5fd7cf9dd70fbf16e9ef5ec272523d2bc3baa073
+- ChromaDB persistent client.
+- Collection: `hadota_chunks_e5_base_v1`.
+- Distance metric: cosine.
+- External embedding generation; ChromaDB embedding function is disabled.
+- Persistence path: `data/knowledge_base/vector_store/chroma/`.
+
+The 228 records were indexed with source metadata. The collection was reopened through a new persistent client, its identifiers were checked against the source chunk IDs, and re-indexing was tested for idempotency. No duplicate records were created.
+
+### Section 4 — Semantic Retrieval
+
+Implemented a retrieval layer that connects the existing embedding subsystem to the existing ChromaDB collection.
+
+- Reuses the configured E5 model, pinned revision, embedding encoder, and model manager.
+- Validates incoming queries and `top_k` values.
+- Applies the `query: ` prefix exactly once.
+- Validates query vectors for dimension, data type, finite values, non-zero content, and normalization.
+- Loads the existing ChromaDB collection without creating a new one.
+- Uses precomputed `query_embeddings` with configurable Top-K search and cosine distance.
+- Returns structured results containing `chunk_id`, `document_id`, `text`, `metadata`, and `distance`.
+- Preserves ChromaDB ranking and source metadata.
+- Handles invalid input, malformed responses, empty results, and storage or retrieval failures.
+- Keeps retrieval read-only: it does not regenerate document embeddings or modify the indexed collection.
+
+The public retrieval interface is:
+
+```python
+RetrievalService.retrieve(
+    query: str,
+    top_k: int = 5,
+) -> list[RetrievalResult]
 ```
 
-The conversation reports artifact-hash match to the manifest and source-chunks-hash match to the recorded source hash. Actual generation device, generation batch size, and generation duration were **not independently recorded**. CUDA availability and an RTX 5070 Laptop GPU were mentioned, but GPU use should not be claimed without selected-device evidence.
+`top_k` accepts integer values from 1 through 20. Lower cosine distance ranks a result closer to the query; distance is not a probability or calibrated confidence score.
 
-## 3. ChromaDB persistence and indexing integrity
+## Retrieval Experiments
 
-The local vector store uses ChromaDB `PersistentClient`, with precomputed vectors supplied directly (`embedding_function=None`). ChromaDB handles persistence/indexing; model embeddings remain controlled by the project.
+The real-corpus experiments used the existing knowledge base of 228 chunks across six English-script documents.
 
-| Setting | Recorded value |
-|---|---|
-| Database path | `data/knowledge_base/vector_store/chroma/` |
-| Collection | `hadota_chunks_e5_base_v1` |
-| Metric | cosine |
-| Dimension / embedding function | 768 / None |
-| Records | 228 |
-| HNSW `space` | `cosine` |
-| `ef_construction` / `ef_search` | 100 / 100 |
-| `max_neighbors` | 16 |
-| `resize_factor` | 1.2 |
-| `sync_threshold` | 1000 |
+Five positive queries and one negative-control query were evaluated manually:
 
-These are inspected settings, not benchmark-proven optimal values.
+| Query type | Example | Observed result |
+|---|---|---|
+| English conceptual | Runtime integration boundaries | Expected evidence ranked first |
+| English technical | `max_new_tokens` mapping | Exact `num_predict` mapping ranked first |
+| Arabic | Arabic question about `max_new_tokens` | Relevant English source ranked first |
+| Mixed language | `ContextWindowManager` and `prompt_budget` | Relevant English source and formula ranked first |
+| English contextual | Structured output validation before storage | Supporting evidence ranked first |
+| Negative control | Water-cycle question unrelated to the corpus | Nearest neighbors returned, but none was meaningful |
+
+**Observed results:** all five positive queries retrieved their expected evidence at Rank 1. The tested Arabic and mixed-language queries retrieved relevant English source chunks. Three repeated runs of the same English conceptual query returned identical ordered chunk IDs and distances under the same setup.
+
+**Important limitation:** the retriever currently returns nearest neighbors even when no meaningful match exists. No calibrated distance threshold or reliable abstention behavior has been established. The experiment set is small and manually assessed; it is not a comprehensive retrieval benchmark, and no formal `Recall@K`, `MRR`, or `nDCG@K` results are claimed.
+
+## Validation Snapshot
+
+The latest recorded test outputs are:
+
+| Test scope | Result |
+|---|---:|
+| Focused retrieval and ChromaDB adapter tests | 90 passed, 11 warnings |
+| Full project test suite | 816 passed, 0 failed, 28 warnings |
+
+The warnings were ChromaDB deprecation warnings related to legacy embedding-function configuration. These test results are snapshots from the recorded development environment and may change as the repository evolves.
+
+The existing persistent collection was verified to contain 228 records after retrieval. The stored vectors matched the processed embedding artifact numerically within `1e-7`; the maximum absolute difference was approximately `1.49e-08`. The comparison was not bit-for-bit identical. Instrumented retrieval verified one query encoding, zero document-batch encodings, one existing-collection load, one vector query, and zero collection-creation calls.
+
+## Technology Stack
+
+- **Language:** Python 3.13
+- **Data validation:** Pydantic
+- **Document extraction:** PyMuPDF, native Markdown and TXT parsing
+- **Chunking:** Custom fixed-window and recursive Markdown chunking
+- **Embeddings:** Sentence Transformers, `intfloat/multilingual-e5-base`
+- **Vector database:** ChromaDB
+- **Numerical processing:** NumPy
+- **Testing:** pytest
+- **Experimentation:** Jupyter Notebook
+
+## Repository Structure
 
 ```text
-app/vector_store/
-├── __init__.py
-├── config.py       # database and collection settings
-├── exceptions.py   # vector-store errors
-├── chroma_store.py # PersistentClient and collection access
-├── metadata.py     # metadata conversion
-└── indexer.py      # validation and indexing
+.
+├── app/
+│   ├── ingestion/
+│   ├── chunking/
+│   ├── embeddings/
+│   ├── vector_store/
+│   └── retrieval/
+├── data/
+│   └── knowledge_base/
+│       ├── raw/
+│       ├── processed/
+│       │   ├── documents.jsonl
+│       │   ├── pages.jsonl
+│       │   ├── chunks.jsonl
+│       │   └── embeddings/
+│       │       ├── embeddings.npz
+│       │       └── manifest.json
+│       └── vector_store/
+│           └── chroma/
+├── notebooks/
+│   ├── 01_document_loading_and_text_extraction.ipynb
+│   ├── 02_text_chunking.ipynb
+│   ├── 03_embeddings_and_vector_database.ipynb
+│   └── 04_semantic_retrieval.ipynb
+├── reports/
+│   └── 3_embedding_report.json
+├── tests/
+│   ├── ingestion/
+│   ├── chunking/
+│   ├── embeddings/
+│   ├── vector_store/
+│   └── retrieval/
+└── README.md
 ```
 
-Before indexing, the recorded indexer validates files, chunk/embedding ID alignment and uniqueness, shape/dimension, `float32`, finite values, normalization, source and artifact hashes against the manifest, and model/revision settings. Index batch size was **64**, producing four batches for 228 records. Each record contains chunk ID, text, vector, and source metadata. Final collection count: **228**.
+Generated local data and the persistent ChromaDB directory may be excluded from version control depending on repository size and data policies. The structure above shows the logical project layout; optional files may differ in a local checkout.
 
-### Persistence and re-indexing results
+## Running Tests
 
-A new persistent client reopened the database:
+Run commands from the repository root using the project's configured Python environment.
 
-| Validation | Result |
-|---|---:|
-| Collection count | 228 |
-| Stored IDs | 228 |
-| Missing / unexpected IDs | 0 / 0 |
+```powershell
+python -m pytest tests -q
+```
 
-Sample indices **0, 100, 227** returned **3 IDs**, **3 documents**, **3 metadata objects**, and embedding shape **`(3, 768)`**. Text, metadata, and embedding comparisons were on those three samples, not all 228 records. Full ID/count checks were reported in indexer tests.
+Open the implementation notebooks in sequence:
 
-Re-indexing the same corpus kept the collection at **228** and created **0 duplicate records**. This is an idempotency result for that recorded repeat run.
+```text
+notebooks/01_document_loading_and_text_extraction.ipynb
+notebooks/02_text_chunking.ipynb
+notebooks/03_embeddings_and_vector_database.ipynb
+notebooks/04_semantic_retrieval.ipynb
+```
 
-### Test status
+The persistent ChromaDB collection must already exist for retrieval. The retrieval layer intentionally loads the existing collection rather than creating or rebuilding it.
 
-| Focused vector-store test area | Passed |
-|---|---:|
-| Configuration | 19 |
-| Exceptions | 11 |
-| ChromaDB store | 17 |
-| Metadata mapping | 62 |
-| Indexer | 37 |
-| **Total** | **146** |
+## Planned Sections
 
-The conversation reports a historical full-suite result of **727 passed, 0 failed, 23 warnings**, in **55.88 seconds**. It states this was a previously recorded run, not rerun by report generation. The warnings were described as ChromaDB deprecation warnings. This is not fresh verification of the current source tree.
+### Section 5 — Grounded Answer Generation & Source Attribution
 
-## Day 3 limitations and handoff
+The next implementation stage will connect semantic retrieval to the local Qwen model through the existing Ollama runtime. It will construct a bounded context from retrieved chunks, preserve each chunk's source metadata, and generate answers grounded in the retrieved evidence.
 
-- Token-length validity does not prove semantic quality or optimal chunk size.
-- Vector integrity and persistence checks do not establish that the model is best.
-- ChromaDB settings were inspected and exercised, not tuned against retrieval benchmarks.
-- Embedding generation device, batch size, and duration were not independently recorded; index batch size **64** is separately recorded.
-- Retrieval relevance, recall, ranking, context sufficiency, answer correctness, and end-to-end RAG quality have **not been evaluated**.
-- Day 4 was identified as Semantic Retrieval & Similarity Search: embed queries with compatible model settings and `query: `, retrieve from the existing collection, and evaluate against an explicit test set. The plan was to reuse existing embeddings/collection, not rebuild them.
+Planned behavior includes:
 
----
+- Build a context assembly component that keeps each text chunk attached to its source metadata.
+- Reuse the existing HADOTA/Ollama runtime integration rather than creating a second LLM client.
+- Design a RAG prompt that instructs the model to answer from supplied context and clearly state when the available evidence is insufficient.
+- Produce source references using real document and section metadata; do not invent citations.
+- Define and validate a structured answer contract for the answer and its supporting sources.
+- Test answerable, partially answerable, multi-chunk, and unanswerable questions.
 
-# Consolidated status and reproducibility
+This stage will not assume that every non-empty retrieval result is relevant. The current negative-control experiment showed why retrieved evidence must be inspected and why cosine distance must not be treated as confidence.
 
-| Deliverable | Recorded status |
-|---|---|
-| Day 1 ingestion and extraction | Implemented and tested; historical full suite 462 passed |
-| Day 2 chunking | Implemented; recursive Markdown selected; 228 chunks persisted/reloaded; historical full suite 515 passed |
-| Day 3 tokenization audit | Completed; 228 audited; 0 overflow |
-| Day 3 embeddings | 228 × 768 artifact and manifest described; integrity checks recorded |
-| Day 3 ChromaDB indexing | 228 persistent records; IDs complete; re-indexing created no duplicates |
-| Retrieval evaluation | **Not yet done** |
-| Answer generation / QA evaluation | **Not established by Day 1–3 evidence** |
+### Section 6 — RAG Evaluation & HADOTA Integration
 
-The READMEs list historical commands including `python -m pytest tests/ingestion/ -v`, `python -m pytest tests/chunking -v`, and `python -m pytest -q`. Their recorded outcomes apply to their respective implementation runs. They were not run while producing this artifact and are not pass results for a later repository state.
+The final implementation stage will evaluate retrieval and answer generation separately, then integrate the completed RAG capability into HADOTA without breaking its existing general-chat behavior.
 
-## Key Day 3 handoff facts
+Planned work includes:
 
-- **6** source Markdown documents; **6** logical pages; **118,204** extracted characters.
-- **228** selected recursive Markdown chunks; **100.00%** coverage; **98.78%** structural-block preservation in Day 2 comparison.
-- **228** chunks within a **512-token** limit; maximum observed input **452**; **0** overflow.
-- **228 × 768** `float32` normalized embeddings; IDs aligned; all finite; **0** zero vectors.
-- **228** ChromaDB records after reopen; **0** missing/unexpected IDs; **0** duplicates after repeat indexing.
-- Retrieval evaluation: **not yet done**.
+- Create a small, traceable QA evaluation set covering answerable, unanswerable, Arabic, English, mixed-language, and multi-chunk questions.
+- Evaluate retrieval using relevance labels and appropriate metrics such as `Recall@K`, `MRR`, and `nDCG@K` where the dataset supports them.
+- Evaluate generated answers for evidence support, correctness against reference answers, citation accuracy, and appropriate abstention.
+- Measure retrieval latency, generation latency, and end-to-end response time separately.
+- Add regression tests for weak or irrelevant retrieval, missing sources, model failures, and malformed structured outputs.
+- Integrate a document-question-answering workflow into HADOTA while preserving its existing local chat workflow.
+- Document the architecture, evaluation results, known limitations, and how to run the complete local application.
+
+The evaluation will report measured results only. It will not claim broad retrieval or answer quality from a small manually selected sample.
+
+## Current Boundaries
+
+The project currently provides a document knowledge base and a tested semantic retrieval service. The following capabilities are not yet complete:
+
+- Grounded LLM answer generation over retrieved chunks.
+- User-facing source citations in generated answers.
+- A validated no-answer policy for irrelevant or weak retrieval results.
+- Formal retrieval and generation evaluation on a larger labeled dataset.
+- Integration of the RAG workflow into the HADOTA web interface.
+- Public or cloud deployment.
+
+## Project Principle
+
+Build each stage on validated outputs from the previous stage. Reuse existing ingestion, chunking, embedding, vector-storage, and runtime components instead of rebuilding them unnecessarily. Keep experimental evidence separate from assumptions, and report limitations as clearly as successful results.
