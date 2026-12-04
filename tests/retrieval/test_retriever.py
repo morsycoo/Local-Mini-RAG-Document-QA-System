@@ -343,16 +343,41 @@ def test_retrieve_uses_default_top_k(retrieval_service):
     )
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "",
+        "   ",
+        "\t\n",
+        None,
+        123,
+    ],
+)
 def test_retrieve_rejects_invalid_query_before_encoding(
     retrieval_service,
+    query,
 ):
     service, encoder = retrieval_service
 
     with pytest.raises(InvalidQueryError):
-        service.retrieve(query="   ")
+        service.retrieve(query=query)
 
     encoder.encode_text.assert_not_called()
+    service.store.load_existing_collection.assert_not_called()
     service.store.query_by_embedding.assert_not_called()
+
+
+def test_retrieve_trims_query_before_encoding(retrieval_service):
+    service, encoder = retrieval_service
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = _make_chroma_response()
+
+    service.retrieve(query="  Semantic   Retrieval  ", top_k=1)
+
+    encoder.encode_text.assert_called_once_with("query: Semantic   Retrieval")
 
 
 def test_retrieve_rejects_invalid_top_k_before_encoding(
@@ -422,3 +447,36 @@ def test_execute_search_retries_collection_loading_after_failure(
 
     assert service._collection_loaded is True
     assert service.store.load_existing_collection.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "ما هو الاسترجاع الدلالي؟",
+        "إزاي أستخدم Semantic Retrieval في RAG؟",
+    ],
+)
+def test_retrieve_preserves_multilingual_query_text(
+    retrieval_service,
+    query,
+):
+    service, encoder = retrieval_service
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    encoder.encode_text.return_value = embedding
+    service.store.query_by_embedding.return_value = {
+        "ids": [["chunk_001"]],
+        "documents": [["Example retrieved content"]],
+        "metadatas": [[{"document_id": "doc_001"}]],
+        "distances": [[0.1]],
+    }
+
+    service.retrieve(query=query, top_k=1)
+
+    encoder.encode_text.assert_called_once_with(f"query: {query}")
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=1,
+    )
