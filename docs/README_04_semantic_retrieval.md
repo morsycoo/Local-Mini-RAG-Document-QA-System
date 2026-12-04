@@ -1,4 +1,4 @@
-# README_04 — Semantic Retrieval
+# Semantic Retrieval
 
 **Project:** Local Mini RAG Document QA System  
 **Primary notebook:** `notebooks/04_semantic_retrieval.ipynb`  
