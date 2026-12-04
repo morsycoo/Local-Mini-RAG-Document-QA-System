@@ -480,3 +480,21 @@ def test_retrieve_preserves_multilingual_query_text(
         query_embedding=embedding,
         top_k=1,
     )
+
+
+def test_execute_search_wraps_query_errors(retrieval_service):
+    service, _ = retrieval_service
+    service._collection_loaded = True
+    service.store.query_by_embedding.side_effect = RuntimeError("Vector search failed")
+
+    embedding = np.zeros(768, dtype=np.float32)
+    embedding[0] = 1.0
+
+    with pytest.raises(RetrievalExecutionError):
+        service._execute_search(embedding, 3)
+
+    service.store.load_existing_collection.assert_not_called()
+    service.store.query_by_embedding.assert_called_once_with(
+        query_embedding=embedding,
+        top_k=3,
+    )
