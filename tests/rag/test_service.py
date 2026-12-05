@@ -256,3 +256,33 @@ def test_insufficient_model_answer_has_no_citations() -> None:
     assert result.answer.status == "insufficient_evidence"
     assert result.citations == ()
     assert result.generation_result is generator.generation_result
+
+
+def test_answer_with_one_source_returns_one_trusted_citation() -> None:
+    results = [
+        make_result(
+            "chunk-1",
+            "README_03.md",
+            ["Runtime", "Overview"],
+            text="The runtime separates application requests from the backend.",
+        )
+    ]
+    answer = GroundedAnswer(
+        status="answered",
+        answer="The runtime separates application requests from the backend.",
+        evidence_ids=["E1"],
+    )
+    service, retriever, generator = make_service(results, answer)
+
+    result = service.answer("How does the runtime separate responsibilities?")
+
+    assert len(retriever.calls) == 1
+    assert len(generator.calls) == 1
+    assert result.answer == answer
+    assert result.citations == (
+        Citation(
+            evidence_id="E1",
+            file_name="README_03.md",
+            section_path=["Runtime", "Overview"],
+        ),
+    )

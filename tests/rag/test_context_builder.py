@@ -315,3 +315,19 @@ def test_build_rejects_non_positive_prompt_budget() -> None:
             num_ctx=MAX_NEW_TOKENS + SAFETY_MARGIN,
             max_new_tokens=MAX_NEW_TOKENS,
         )
+
+
+def test_build_rejects_blank_retrieved_chunk_text() -> None:
+    result = make_result("chunk-1", " \t\n")
+    builder = EvidenceContextBuilder(
+        token_counter=len,
+        prompt_renderer=render_prompt,
+    )
+
+    with pytest.raises(ValueError, match="empty text"):
+        builder.build(
+            "Question?",
+            [result],
+            num_ctx=10_000,
+            max_new_tokens=MAX_NEW_TOKENS,
+        )

@@ -226,3 +226,13 @@ def test_citation_rejects_unexpected_field() -> None:
                 "source_path": "C:/private/project/README.md",
             }
         )
+
+
+def test_citation_rejects_missing_required_field() -> None:
+    with pytest.raises(ValidationError):
+        Citation.model_validate(
+            {
+                "evidence_id": "E1",
+                "file_name": "README.md",
+            }
+        )
