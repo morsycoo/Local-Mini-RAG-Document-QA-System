@@ -1,30 +1,48 @@
-# Local Mini RAG Document Question Answering System
+<div align="center">
 
-A local-first Retrieval-Augmented Generation (RAG) project that turns technical documents into a searchable knowledge base. The system currently includes document ingestion, structure-aware chunking, multilingual embeddings, persistent vector storage, and semantic retrieval.
+# Local Mini RAG Document QA System
 
-> **Current status:** Sections 1–4 are implemented and validated. Grounded answer generation and integration with HADOTA are the remaining project stages.
+### From Document Ingestion to Grounded Answer Generation
+
+**A local-first Retrieval-Augmented Generation system built with Python, multilingual embeddings, ChromaDB, and Ollama.**
+
+</div>
+
+---
 
 ## Overview
 
-The project is being built as a modular RAG pipeline. Each component consumes the validated artifacts produced by the previous component, so document processing and indexing are not repeated during normal retrieval.
+The **Local Mini RAG Document QA System** is a local-first application pipeline that turns a collection of documents into a searchable knowledge base and uses a local language model to answer questions from retrieved evidence.
+
+The project is developed as six connected sections. Each section adds a validated capability to the same pipeline:
+
+1. Document loading and text extraction.
+2. Structure-aware text chunking.
+3. Multilingual embeddings and persistent vector storage.
+4. Semantic retrieval and ranked search.
+5. Grounded answer generation and source attribution.
+6. RAG evaluation and integration into HADOTA.
+
+**Current status:** Sections 1–5 have been implemented and recorded. Section 6 is the remaining stage: broader evaluation and integration into the HADOTA browser application.
+
+The implementation is local-first. The inspected workflow uses a local ChromaDB collection and Ollama runtime; it does not depend on a hosted vector database or cloud inference service.
+
+## Architecture
 
 ```text
 Source Documents
       |
       v
-Section 1 — Document Ingestion & Text Extraction
+Document Ingestion & Text Extraction
       |
       v
-Document and Page Records
+Document / Page Records
       |
       v
-Section 2 — Structure-Aware Text Chunking
+Structure-Aware Text Chunking
       |
       v
 Chunk Records
-      |
-      v
-Section 3 — Embeddings & Persistent Vector Database
       |
       v
 Multilingual E5 Embeddings
@@ -33,56 +51,66 @@ Multilingual E5 Embeddings
 Persistent ChromaDB Collection
       |
       v
-Section 4 — Semantic Retrieval
+Semantic Retrieval
       |
       v
-Ranked Chunks with Source Metadata
+Evidence Selection & Context Budgeting
       |
       v
-Section 5 — Grounded Answer Generation and Source Attribution (planned)
+Grounded RAG Prompt
       |
       v
-Section 6 — Evaluation and HADOTA Integration (planned)
+Local Ollama Runtime
+      |
+      v
+Structured Answer Validation
+      |
+      v
+Evidence-ID Validation & Source Attribution
+      |
+      v
+Grounded Answer or Insufficient-Evidence Response
 ```
 
-The current implementation runs locally and uses a local persistent vector database. It does not depend on a hosted vector database or cloud inference service.
+## Implemented Sections
 
-## Implementation Progress
+### Section 1 — Document Loading & Text Extraction
 
-### Section 1 — Document Ingestion & Text Extraction
+Implemented a document-ingestion pipeline for PDF, Markdown, and plain-text files.
 
-Implemented a reproducible ingestion pipeline for PDF, Markdown, and plain-text documents.
+- Recursive discovery of supported source files with input checks.
+- Native text extraction from PDF, Markdown, and TXT.
+- Page-level records for PDFs and logical-page records for Markdown/TXT.
+- Pydantic validation for document, page, and ingestion-result records.
+- Deterministic document identifiers and SHA-256 source/content hashes.
+- Duplicate, unchanged, and updated-document detection.
+- JSONL persistence with atomic replacement and rollback handling.
+- CLI entry point and automated tests.
 
-- Discovers supported files and applies input safety checks.
-- Extracts native text from PDF, Markdown, and TXT files.
-- Creates page-level records for PDFs and logical-page records for Markdown and TXT sources.
-- Validates document, page, and ingestion records with Pydantic.
-- Generates deterministic document identifiers and SHA-256 hashes.
-- Detects duplicate, unchanged, and updated documents.
-- Persists document and page records as JSONL with atomic replacement and rollback handling.
-- Provides a CLI entry point and automated tests.
-
-**Scope note:** PDF extraction is based on embedded text. OCR for scanned or image-only PDFs is not part of the current implementation.
+**Scope boundary:** PDF processing uses native text extraction. OCR for scanned/image-only PDFs and complex layout reconstruction are not included.
 
 ### Section 2 — Structure-Aware Text Chunking
 
 Implemented and compared two chunking strategies using the processed page records.
 
 - Fixed-window chunking as a baseline.
-- Recursive Markdown-aware chunking that respects headings, paragraphs, lists, tables, fenced code blocks, and horizontal rules.
-- Preserves document IDs, page numbers, source offsets, section paths, chunking configuration, and content hashes.
-- Validates chunk records and persists them as JSONL.
+- Recursive Markdown-aware chunking.
+- Structure handling for headings, paragraphs, lists, tables, fenced code blocks, and horizontal rules.
+- Preservation of source offsets, page numbers, document IDs, section paths, and chunking configuration metadata.
+- Validated `ChunkRecord` models.
+- Chunk persistence and reload validation.
 
-The recorded corpus contained six Markdown documents, six page records, and 118,204 source characters.
+**Recorded corpus and comparison:**
 
 | Metric | Fixed-window | Recursive Markdown |
 |---|---:|---:|
-| Chunks generated | 119 | 228 |
+| Generated chunks | 119 | 228 |
 | Source coverage | 100.00% | 100.00% |
 | Structural preservation | 94.46% | 98.78% |
 | Integrity errors | 0 | 0 |
+| Median processing time | 0.000070 s | 0.011590 s |
 
-`recursive_markdown` was selected as the primary strategy based on the recorded corpus comparison. Fixed-window chunking remains available as a baseline.
+`recursive_markdown` was selected as the primary strategy based on the recorded corpus experiment. Fixed-window remains available as a baseline.
 
 ### Section 3 — Embeddings & Persistent Vector Database
 
@@ -90,18 +118,20 @@ Implemented the embedding-generation and persistent vector-storage layer.
 
 **Embedding configuration**
 
-- Model: `intfloat/multilingual-e5-base`
-- Pinned revision: `ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610`
-- Embedding dimension: 768
-- Data type: `float32`
-- L2 normalization: enabled
-- Document prefix: `passage: `
-- Query prefix: `query: `
-- Maximum sequence length: 512 tokens
+| Parameter | Value |
+|---|---|
+| Model | `intfloat/multilingual-e5-base` |
+| Pinned revision | `ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610` |
+| Embedding dimension | 768 |
+| Data type | `float32` |
+| L2 normalization | Enabled |
+| Passage prefix | `passage: ` |
+| Query prefix | `query: ` |
+| Maximum sequence length | 512 tokens |
 
-**Embedding validation**
+**Recorded embedding results**
 
-| Metric | Recorded result |
+| Metric | Result |
 |---|---:|
 | Source chunks | 228 |
 | Generated embeddings | 228 |
@@ -109,33 +139,48 @@ Implemented the embedding-generation and persistent vector-storage layer.
 | Zero vectors | 0 |
 | Non-finite values | 0 |
 | Mean L2 norm | 1.0 |
-| Maximum passage input length | 452 tokens |
+| Maximum complete passage input | 452 tokens |
 | Token-limit overflows | 0 |
+
+Embeddings and their manifest are stored under:
+
+```text
+data/knowledge_base/processed/embeddings/
+├── embeddings.npz
+└── manifest.json
+```
 
 **Vector database**
 
-- ChromaDB persistent client.
+- ChromaDB `PersistentClient`.
 - Collection: `hadota_chunks_e5_base_v1`.
 - Distance metric: cosine.
-- External embedding generation; ChromaDB embedding function is disabled.
+- Embedding function: `None`; E5 vectors are generated by the project.
 - Persistence path: `data/knowledge_base/vector_store/chroma/`.
 
-The 228 records were indexed with source metadata. The collection was reopened through a new persistent client, its identifiers were checked against the source chunk IDs, and re-indexing was tested for idempotency. No duplicate records were created.
+**Integrity and indexing**
 
-### Section 4 — Semantic Retrieval
+- 228 chunks indexed with embeddings and metadata.
+- Collection reopened successfully through a new persistent client.
+- 228 stored IDs, with no missing or unexpected IDs.
+- Re-indexing left the collection at 228 records without adding duplicates.
+- Three records were sampled for content, metadata, and vector inspection.
 
-Implemented a retrieval layer that connects the existing embedding subsystem to the existing ChromaDB collection.
+The recorded full project test run at the end of this implementation stage reported 727 passed, 0 failed, and 23 ChromaDB deprecation warnings. Code coverage was not measured.
 
-- Reuses the configured E5 model, pinned revision, embedding encoder, and model manager.
-- Validates incoming queries and `top_k` values.
-- Applies the `query: ` prefix exactly once.
-- Validates query vectors for dimension, data type, finite values, non-zero content, and normalization.
-- Loads the existing ChromaDB collection without creating a new one.
-- Uses precomputed `query_embeddings` with configurable Top-K search and cosine distance.
-- Returns structured results containing `chunk_id`, `document_id`, `text`, `metadata`, and `distance`.
-- Preserves ChromaDB ranking and source metadata.
-- Handles invalid input, malformed responses, empty results, and storage or retrieval failures.
-- Keeps retrieval read-only: it does not regenerate document embeddings or modify the indexed collection.
+### Section 4 — Semantic Retrieval & Similarity Search
+
+Implemented semantic retrieval over the existing persistent collection.
+
+- Reused the pinned multilingual E5 model and the `query: ` prefix.
+- Added query-specific preparation without duplicating the prefix.
+- Extended the existing ChromaDB adapter to load an existing collection without creating one.
+- Added vector search using externally generated `query_embeddings`.
+- Added configurable Top-K retrieval.
+- Added validated `RetrievalResult` objects.
+- Preserved chunk IDs, document IDs, text, metadata, distances, and result ranking.
+- Added retrieval-specific exception handling and tests.
+- Tested English, Arabic, and mixed-language queries against the available corpus.
 
 The public retrieval interface is:
 
@@ -146,53 +191,154 @@ RetrievalService.retrieve(
 ) -> list[RetrievalResult]
 ```
 
-`top_k` accepts integer values from 1 through 20. Lower cosine distance ranks a result closer to the query; distance is not a probability or calibrated confidence score.
+Each result contains:
 
-## Retrieval Experiments
+```text
+RetrievalResult
+├── chunk_id
+├── document_id
+├── text
+├── metadata
+└── distance
+```
 
-The real-corpus experiments used the existing knowledge base of 228 chunks across six English-script documents.
+**Recorded validation:** 90 focused retrieval/Chroma adapter tests passed. The recorded full project suite reported 816 passed, 0 failed, and 28 warnings.
 
-Five positive queries and one negative-control query were evaluated manually:
+**Real-corpus observations:** all five positive queries in the recorded sample retrieved their expected evidence at rank 1. An unrelated water-cycle query still returned nearest neighbors, even though none provided meaningful evidence.
 
-| Query type | Example | Observed result |
-|---|---|---|
-| English conceptual | Runtime integration boundaries | Expected evidence ranked first |
-| English technical | `max_new_tokens` mapping | Exact `num_predict` mapping ranked first |
-| Arabic | Arabic question about `max_new_tokens` | Relevant English source ranked first |
-| Mixed language | `ContextWindowManager` and `prompt_budget` | Relevant English source and formula ranked first |
-| English contextual | Structured output validation before storage | Supporting evidence ranked first |
-| Negative control | Water-cycle question unrelated to the corpus | Nearest neighbors returned, but none was meaningful |
+This exposed a no-match handling requirement for grounded generation. Cosine distance is retained as a retrieval distance; it is not treated as a probability or calibrated confidence score.
 
-**Observed results:** all five positive queries retrieved their expected evidence at Rank 1. The tested Arabic and mixed-language queries retrieved relevant English source chunks. Three repeated runs of the same English conceptual query returned identical ordered chunk IDs and distances under the same setup.
+### Section 5 — Grounded Answer Generation & Source Attribution
 
-**Important limitation:** the retriever currently returns nearest neighbors even when no meaningful match exists. No calibrated distance threshold or reliable abstention behavior has been established. The experiment set is small and manually assessed; it is not a comprehensive retrieval benchmark, and no formal `Recall@K`, `MRR`, or `nDCG@K` results are claimed.
+Implemented a grounded answer-generation layer on top of the existing retrieval service.
 
-## Validation Snapshot
+The workflow:
 
-The latest recorded test outputs are:
+1. Retrieves ranked chunks from the existing knowledge base.
+2. Converts retrieved chunks into request-scoped evidence items.
+3. Selects evidence within the configured token budget.
+4. Builds a prompt that instructs the model to answer from the supplied evidence.
+5. Sends a structured generation request through the existing runtime interface.
+6. Validates the generated answer.
+7. Checks that returned evidence IDs belong to the current request.
+8. Builds user-facing citations from trusted retrieval metadata.
+9. Returns either a cited answer or an `insufficient_evidence` response.
 
-| Test scope | Result |
+**Answer contract**
+
+The `GroundedAnswer` model supports:
+
+- `answered`
+- `insufficient_evidence`
+
+An answered response must include a non-empty answer and at least one valid evidence ID. An insufficient-evidence response must have an empty evidence-ID list. Duplicate and malformed evidence IDs are rejected.
+
+**Citation handling**
+
+The model returns request-scoped evidence IDs such as `E1` and `E2`. The application resolves those IDs against the current request's retrieval results and builds citations using trusted metadata such as:
+
+- Source filename.
+- Section path.
+- Internal chunk/document identifiers retained for traceability.
+
+The model does not get to invent authoritative filenames or section locations. Citation structure and evidence membership are validated by the application.
+
+**Context budgeting and runtime**
+
+The implementation reuses the existing context-budget and runtime infrastructure.
+
+Recorded local generation configuration:
+
+| Parameter | Value |
+|---|---|
+| Runtime | Ollama |
+| Model | `qwen3.8:27b` |
+| Context window | 4096 |
+| Maximum new tokens | 512 |
+| Temperature | 0.0 |
+| Request timeout | 120 seconds |
+| Keep alive | `5m` |
+| Thinking | Disabled |
+
+A final-prompt check measured 330 tokens for one constructed test input, within that test's 3936-token prompt budget. This is an observed test case, not a general prompt-size guarantee.
+
+**Recorded test results**
+
+| Test suite | Result |
 |---|---:|
-| Focused retrieval and ChromaDB adapter tests | 90 passed, 11 warnings |
-| Full project test suite | 816 passed, 0 failed, 28 warnings |
+| Grounded answer and citation models | 28 passed |
+| Context builder | 12 passed |
+| Prompt builder | 14 passed |
+| Generator | 6 passed |
+| RAG service | 7 passed |
+| Final focused RAG suite | 70 passed |
+| Full project suite | 886 passed, 28 warnings |
 
-The warnings were ChromaDB deprecation warnings related to legacy embedding-function configuration. These test results are snapshots from the recorded development environment and may change as the repository evolves.
+The full project test suite completed with zero failures. The 28 warnings were ChromaDB deprecation warnings.
 
-The existing persistent collection was verified to contain 228 records after retrieval. The stored vectors matched the processed embedding artifact numerically within `1e-7`; the maximum absolute difference was approximately `1.49e-08`. The comparison was not bit-for-bit identical. Instrumented retrieval verified one query encoding, zero document-batch encodings, one existing-collection load, one vector query, and zero collection-creation calls.
+**Controlled local-model experiments**
+
+Five real-corpus examples were executed using `qwen3.8:27b`:
+
+- An English technical question about mapping `max_new_tokens` to Ollama's `num_predict` option returned a cited answer.
+- A multi-part English question combined evidence from multiple chunks and cited multiple source sections.
+- An unrelated water-cycle question returned `insufficient_evidence` with no evidence IDs or citations.
+- An Arabic question received an Arabic answer supported by English-language evidence.
+- A mixed Arabic-English question returned an answer with traceable citations.
+
+All five recorded generation requests completed successfully. Observed client latencies ranged from approximately 11.7 to 32.1 seconds. These are individual observations, not a latency benchmark.
+
+**No-reindexing verification**
+
+An instrumented request recorded:
+
+```text
+Query text encoding calls:       1
+Document batch encoding calls:   0
+Vector query calls:              1
+get_or_create_collection calls:  0
+Collection count before:         228
+Collection count after:          228
+Generation completed:             True
+```
+
+The existing collection was reused. No document re-embedding, collection creation, or re-indexing was performed by the instrumented request.
+
+## Current Knowledge Base
+
+The inspected knowledge base contains:
+
+| Property | Recorded value |
+|---|---:|
+| Source Markdown documents | 6 |
+| Processed chunks | 228 |
+| Embedding dimension | 768 |
+| ChromaDB records | 228 |
+| Embedding model | `intfloat/multilingual-e5-base` |
+| Vector distance | Cosine |
+
+The inspected source corpus contains English-language Markdown documents. Arabic and mixed-language queries were tested against English evidence; Arabic source-document coverage has not been established.
 
 ## Technology Stack
 
-- **Language:** Python 3.13
-- **Data validation:** Pydantic
-- **Document extraction:** PyMuPDF, native Markdown and TXT parsing
-- **Chunking:** Custom fixed-window and recursive Markdown chunking
-- **Embeddings:** Sentence Transformers, `intfloat/multilingual-e5-base`
-- **Vector database:** ChromaDB
-- **Numerical processing:** NumPy
-- **Testing:** pytest
-- **Experimentation:** Jupyter Notebook
+| Area | Technology |
+|---|---|
+| Language | Python 3.13 |
+| Data validation | Pydantic |
+| PDF extraction | PyMuPDF |
+| Embeddings | Sentence Transformers |
+| Embedding model | `intfloat/multilingual-e5-base` |
+| Vector database | ChromaDB |
+| Local LLM runtime | Ollama |
+| Generation model | `qwen3.8:27b` |
+| Application runtime integration | Existing HADOTA runtime interface |
+| Testing | pytest |
+| Experimentation | Jupyter Notebook |
+| Numerical processing | NumPy |
 
 ## Repository Structure
+
+High-level project structure:
 
 ```text
 .
@@ -201,38 +347,72 @@ The existing persistent collection was verified to contain 228 records after ret
 │   ├── chunking/
 │   ├── embeddings/
 │   ├── vector_store/
-│   └── retrieval/
+│   ├── retrieval/
+│   └── rag/
 ├── data/
-│   └── knowledge_base/
-│       ├── raw/
-│       ├── processed/
-│       │   ├── documents.jsonl
-│       │   ├── pages.jsonl
-│       │   ├── chunks.jsonl
-│       │   └── embeddings/
-│       │       ├── embeddings.npz
-│       │       └── manifest.json
-│       └── vector_store/
-│           └── chroma/
+│   ├── raw/
+│   ├── knowledge_base/
+│   │   ├── processed/
+│   │   │   ├── documents.jsonl
+│   │   │   ├── pages.jsonl
+│   │   │   ├── chunks.jsonl
+│   │   │   └── embeddings/
+│   │   └── vector_store/
+│   │       └── chroma/
+│   └── evaluation/
 ├── notebooks/
 │   ├── 01_document_loading_and_text_extraction.ipynb
 │   ├── 02_text_chunking.ipynb
 │   ├── 03_embeddings_and_vector_database.ipynb
-│   └── 04_semantic_retrieval.ipynb
+│   ├── 04_semantic_retrieval.ipynb
+│   └── 05_grounded_answer_generation.ipynb
+├── prompts/
 ├── reports/
-│   └── 3_embedding_report.json
-├── tests/
-│   ├── ingestion/
-│   ├── chunking/
-│   ├── embeddings/
-│   ├── vector_store/
-│   └── retrieval/
-└── README.md
+└── tests/
+    ├── ingestion/
+    ├── chunking/
+    ├── embeddings/
+    ├── vector_store/
+    ├── retrieval/
+    └── rag/
 ```
 
-Generated local data and the persistent ChromaDB directory may be excluded from version control depending on repository size and data policies. The structure above shows the logical project layout; optional files may differ in a local checkout.
+This is a high-level map. Keep local model files, generated datasets, and persistent vector-store data out of version control unless there is a deliberate reason to publish them. Follow the repository's `.gitignore` and data-handling policy.
 
-## Running Tests
+## Current Limitations
+
+The following boundaries remain important:
+
+1. **Small corpus:** The inspected knowledge base contains 228 chunks from six Markdown documents.
+2. **English-only source material:** Arabic queries were tested against English evidence. Arabic source-document coverage has not been evaluated.
+3. **Small manual experiment set:** The five generation examples are controlled observations, not a representative benchmark or statistical evaluation.
+4. **Citation entailment:** The application validates citation format and evidence-ID membership. This does not prove that every cited passage semantically supports every sentence in an answer.
+5. **Prompt injection:** Prompt construction is tested, but resistance to every instruction-like or adversarial passage has not been established.
+6. **Abstention calibration:** One unrelated query produced an insufficient-evidence response. Broader weak-match and no-match evaluation remains necessary.
+7. **Latency:** The recorded generation times are individual request observations, not performance guarantees or load-test results.
+8. **Vector equality:** Stored vectors were numerically close to the embedding artifacts within `1e-7`, but not bit-for-bit identical; the maximum observed absolute difference was approximately `1.49e-8`.
+9. **Maintenance warnings:** The recorded test suite includes ChromaDB deprecation warnings. The embedding model manager also emitted a Sentence Transformers `FutureWarning` for a renamed dimension method.
+10. **Documentation freshness:** An older runtime README records `max_new_tokens=16`, while the current application configuration uses a default of 512. The older value is historical and should not be treated as the current default.
+
+## Next Section — RAG Evaluation & HADOTA Integration
+
+The remaining section will evaluate the complete RAG pipeline and integrate it into the existing HADOTA web application.
+
+Planned scope:
+
+- Build a dedicated evaluation dataset with answerable, unanswerable, multi-chunk, Arabic, English, and mixed-language questions.
+- Evaluate retrieval quality separately from answer-generation quality.
+- Measure retrieval metrics such as Recall@K, MRR, and nDCG@K where ground-truth relevance labels support them.
+- Review answer correctness, faithfulness/groundedness, citation accuracy, and abstention behavior.
+- Test weak-evidence, no-match, and instruction-like content cases.
+- Measure retrieval, generation, and end-to-end latency under a repeatable workload.
+- Integrate document question answering into HADOTA while preserving its existing general-chat workflow.
+- Display verifiable source attributions in the browser interface.
+- Run full regression and end-to-end tests.
+
+These are planned activities, not completed capabilities.
+
+## Reproducibility
 
 Run commands from the repository root using the project's configured Python environment.
 
@@ -240,61 +420,28 @@ Run commands from the repository root using the project's configured Python envi
 python -m pytest tests -q
 ```
 
-Open the implementation notebooks in sequence:
+The notebooks document the implementation and experiments in sequence:
 
 ```text
 notebooks/01_document_loading_and_text_extraction.ipynb
 notebooks/02_text_chunking.ipynb
 notebooks/03_embeddings_and_vector_database.ipynb
 notebooks/04_semantic_retrieval.ipynb
+notebooks/05_grounded_answer_generation.ipynb
 ```
 
-The persistent ChromaDB collection must already exist for retrieval. The retrieval layer intentionally loads the existing collection rather than creating or rebuilding it.
-
-## Planned Sections
-
-### Section 5 — Grounded Answer Generation & Source Attribution
-
-The next implementation stage will connect semantic retrieval to the local Qwen model through the existing Ollama runtime. It will construct a bounded context from retrieved chunks, preserve each chunk's source metadata, and generate answers grounded in the retrieved evidence.
-
-Planned behavior includes:
-
-- Build a context assembly component that keeps each text chunk attached to its source metadata.
-- Reuse the existing HADOTA/Ollama runtime integration rather than creating a second LLM client.
-- Design a RAG prompt that instructs the model to answer from supplied context and clearly state when the available evidence is insufficient.
-- Produce source references using real document and section metadata; do not invent citations.
-- Define and validate a structured answer contract for the answer and its supporting sources.
-- Test answerable, partially answerable, multi-chunk, and unanswerable questions.
-
-This stage will not assume that every non-empty retrieval result is relevant. The current negative-control experiment showed why retrieved evidence must be inspected and why cosine distance must not be treated as confidence.
-
-### Section 6 — RAG Evaluation & HADOTA Integration
-
-The final implementation stage will evaluate retrieval and answer generation separately, then integrate the completed RAG capability into HADOTA without breaking its existing general-chat behavior.
-
-Planned work includes:
-
-- Create a small, traceable QA evaluation set covering answerable, unanswerable, Arabic, English, mixed-language, and multi-chunk questions.
-- Evaluate retrieval using relevance labels and appropriate metrics such as `Recall@K`, `MRR`, and `nDCG@K` where the dataset supports them.
-- Evaluate generated answers for evidence support, correctness against reference answers, citation accuracy, and appropriate abstention.
-- Measure retrieval latency, generation latency, and end-to-end response time separately.
-- Add regression tests for weak or irrelevant retrieval, missing sources, model failures, and malformed structured outputs.
-- Integrate a document-question-answering workflow into HADOTA while preserving its existing local chat workflow.
-- Document the architecture, evaluation results, known limitations, and how to run the complete local application.
-
-The evaluation will report measured results only. It will not claim broad retrieval or answer quality from a small manually selected sample.
-
-## Current Boundaries
-
-The project currently provides a document knowledge base and a tested semantic retrieval service. The following capabilities are not yet complete:
-
-- Grounded LLM answer generation over retrieved chunks.
-- User-facing source citations in generated answers.
-- A validated no-answer policy for irrelevant or weak retrieval results.
-- Formal retrieval and generation evaluation on a larger labeled dataset.
-- Integration of the RAG workflow into the HADOTA web interface.
-- Public or cloud deployment.
+For implementation details, experiment records, and acceptance evidence, consult the corresponding section documentation and notebooks.
 
 ## Project Principle
 
-Build each stage on validated outputs from the previous stage. Reuse existing ingestion, chunking, embedding, vector-storage, and runtime components instead of rebuilding them unnecessarily. Keep experimental evidence separate from assumptions, and report limitations as clearly as successful results.
+Each section builds on validated outputs from the previous sections. Existing ingestion, chunking, embedding, vector-store, retrieval, and runtime components are reused rather than rebuilt unnecessarily.
+
+Infrastructure tests, qualitative experiments, and formal quality evaluation are reported as different kinds of evidence. A successful pipeline execution is not presented as proof of general answer correctness.
+
+---
+
+<div align="center">
+
+**Local-first · Evidence-grounded · Reproducible · Built incrementally**
+
+</div>
