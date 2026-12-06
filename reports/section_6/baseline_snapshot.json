@@ -1,0 +1,93 @@
+{
+  "snapshot_name": "section_6_pre_implementation_baseline",
+  "recorded_date": "2026-12-06",
+  "project_root": "D:\\Projects\\Local Mini RAG Document QA System",
+  "git": {
+    "head_revision": "7401dca",
+    "working_tree_clean": false,
+    "note": "The tested working copy included staged additions/modifications and untracked files; the test results are not attributable to the HEAD revision alone."
+  },
+  "environment": {
+    "python": "3.13.0",
+    "packages": {
+      "fastapi": "0.136.1",
+      "pydantic": "2.13.4",
+      "chromadb": "1.5.9",
+      "sentence-transformers": "6.3.0",
+      "pytest": "9.0.3",
+      "torch": "2.12.0+cu130"
+    }
+  },
+  "quality_checks": {
+    "python_compileall": {
+      "command": "python -m compileall -q app tests",
+      "exit_code": 0
+    },
+    "javascript_syntax": {
+      "command": "node --check .\\frontend\\app.js",
+      "exit_code": 0
+    },
+    "pip_check": {
+      "command": "python -m pip check",
+      "result": "No broken requirements found",
+      "exit_code": 0
+    },
+    "full_pytest": {
+      "command": "python -m pytest tests -q",
+      "passed": 886,
+      "failed": 0,
+      "warnings": 28,
+      "duration_seconds": 75.32,
+      "warning_summary": "ChromaDB DeprecationWarning for legacy embedding-function configuration."
+    },
+    "live_ollama_smoke_test": {
+      "run_in_this_baseline": false,
+      "note": "Earlier Section 5 generation experiments are historical observations and were not repeated as part of this baseline."
+    }
+  },
+  "knowledge_base": {
+    "collection_name": "hadota_chunks_e5_base_v1",
+    "collection_records": 228,
+    "processed_chunks": 228,
+    "embedding_artifact_ids": 228,
+    "stored_collection_ids": 228,
+    "id_sets_match": true,
+    "embedding_shape": [
+      228,
+      768
+    ],
+    "embedding_dtype": "float32",
+    "embedding_model": "intfloat/multilingual-e5-base",
+    "embedding_revision": "ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610",
+    "embedding_dimension": 768,
+    "max_sequence_length": 512,
+    "normalized_embeddings": true,
+    "query_prefix": "query: ",
+    "passage_prefix": "passage: ",
+    "distance_metric": "cosine",
+    "stored_hnsw_space": "cosine",
+    "collection_metadata_matches_configuration": true,
+    "source_hash_matches_manifest": true,
+    "embedding_artifact_hash_matches_manifest": true,
+    "vectors_compared_in_this_baseline": false,
+    "prior_section_5_vector_comparison": {
+      "exactly_equal": false,
+      "close_within_1e-7": true,
+      "maximum_absolute_difference": 1.4901161193847656e-08,
+      "note": "Prior Section 5 result; not recomputed in this Section 6 baseline."
+    }
+  },
+  "repository_inventory_notes": {
+    "section_6_notebook_exists": true,
+    "section_6_notebook_size_bytes": 0,
+    "section_6_readme_present_in_docs_listing": false,
+    "empty_files_found": [
+      "app/rag/citation_validator.py",
+      "tests/rag/test_citation_validator.py"
+    ],
+    "empty_files_note": "Both files were 0 bytes during inspection. Active citation membership validation resides in app/rag/service.py and its tests."
+  }
+}
+::writing{variant="standard" id="56200" title="Section 6 Baseline Snapshot JSON"}
+{"snapshot_name":"section_6_pre_implementation_baseline","recorded_date":"2026-12-06","project_root":"D:\\Projects\\Local Mini RAG Document QA System","git":{"head_revision":"7401dca","working_tree_clean":false,"note":"The tested working copy included staged additions/modifications and untracked files; the test results are not attributable to the HEAD revision alone."},"environment":{"python":"3.13.0","packages":{"fastapi":"0.136.1","pydantic":"2.13.4","chromadb":"1.5.9","sentence-transformers":"6.3.0","pytest":"9.0.3","torch":"2.12.0+cu130"}},"quality_checks":{"python_compileall":{"command":"python -m compileall -q app tests","exit_code":0},"javascript_syntax":{"command":"node --check .\\frontend\\app.js","exit_code":0},"pip_check":{"command":"python -m pip check","result":"No broken requirements found","exit_code":0},"full_pytest":{"command":"python -m pytest tests -q","passed":886,"failed":0,"warnings":28,"duration_seconds":75.32,"warning_summary":"ChromaDB DeprecationWarning for legacy embedding-function configuration."},"live_ollama_smoke_test":{"run_in_this_baseline":false,"note":"Earlier Section 5 generation experiments are historical observations and were not repeated as part of this baseline."}},"knowledge_base":{"collection_name":"hadota_chunks_e5_base_v1","collection_records":228,"processed_chunks":228,"embedding_artifact_ids":228,"stored_collection_ids":228,"id_sets_match":true,"embedding_shape":[228,768],"embedding_dtype":"float32","embedding_model":"intfloat/multilingual-e5-base","embedding_revision":"ea6fe3baa7f6bfe27fbc99fde19d01b3e2bca610","embedding_dimension":768,"max_sequence_length":512,"normalized_embeddings":true,"query_prefix":"query: ","passage_prefix":"passage: ","distance_metric":"cosine","stored_hnsw_space":"cosine","collection_metadata_matches_configuration":true,"source_hash_matches_manifest":true,"embedding_artifact_hash_matches_manifest":true,"vectors_compared_in_this_baseline":false,"prior_section_5_vector_comparison":{"exactly_equal":false,"close_within_1e-7":true,"maximum_absolute_difference":1.4901161193847656e-08,"note":"Prior Section 5 result; not recomputed in this Section 6 baseline."}},"repository_inventory_notes":{"section_6_notebook_exists":true,"section_6_notebook_size_bytes":0,"section_6_readme_present_in_docs_listing":false,"empty_files_found":["app/rag/citation_validator.py","tests/rag/test_citation_validator.py"],"empty_files_note":"Both files were 0 bytes during inspection. Active citation membership validation resides in app/rag/service.py and its tests."}}
+::writing{variant="standard" id="56200" title="Section 6 Baseline Snapshot JSON"}
